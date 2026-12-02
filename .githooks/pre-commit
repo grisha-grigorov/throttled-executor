@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Refuses a commit whose staged content changes a protected file without a
+# matching re-stamp of .claude/protected.sha256.
+# Enable once per clone:  git config core.hooksPath .githooks
+exec "$(git rev-parse --show-toplevel)/.claude/hooks/check-protected.sh" --staged

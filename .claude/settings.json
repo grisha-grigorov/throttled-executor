@@ -1,4 +1,10 @@
 {
+  "permissions": {
+    "ask": [
+      "Edit(/core/src/test/java/io/github/grishagrigorov/executors/ThrottledExecutor_API_Tests.java)",
+      "Edit(/.claude/protected.sha256)"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {

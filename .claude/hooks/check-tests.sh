@@ -14,6 +14,9 @@ if printf '%s' "$input" | jq -e '.stop_hook_active == true' >/dev/null 2>&1; the
   exit 0
 fi
 
+# Protected tests first: cheap, and it must run even when no build is needed.
+"${CLAUDE_PROJECT_DIR:-.}"/.claude/hooks/check-protected.sh || exit 2
+
 changed=$(git status --porcelain --untracked-files=all 2>/dev/null \
   | grep -E '\.(java|gradle|kts|toml|properties|xml)$|module-info' || true)
 [ -z "$changed" ] && exit 0

@@ -109,6 +109,11 @@ Every project ships a `module-info.java`. Module name = the root package it owns
 - A PreToolUse hook (`.claude/hooks/require-branch.sh`) blocks Edit/Write on `master`;
   if it fires, create the branch and retry the edit. (`docs/<slug>` is also in use for
   documentation-only branches; the hook only cares that you are off `master`.)
+- **`ThrottledExecutor_API_Tests.java` is locked.** Its SHA-256 lives in
+  `.claude/protected.sha256`; `.claude/hooks/check-protected.sh` verifies it from the Stop
+  hook and from `.githooks/pre-commit` (enable per clone: `git config core.hooksPath
+  .githooks`). Never change that test, and never re-stamp the manifest, without the user's
+  explicit authorisation; re-stamping is the user's step. Other tests may be rewritten.
 - A Stop hook (`.claude/hooks/check-tests.sh`) runs `./gradlew check` before a turn may end
   whenever the tree has uncommitted `.java`/`.gradle`/`.toml`/`.properties`/`.xml` changes,
   and blocks the stop on failure. It lets the second stop through so a red build cannot
