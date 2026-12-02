@@ -106,7 +106,10 @@ SUBMITTED ─execute()─▶ STARTED ─body returns─▶ DONE
 4. **Exclusivity**: a `requiresExclusive` candidate is admitted only into an empty pool and
    blocks the scan for everyone until it runs. This is how adaptive isolates unknown tasks.
 5. Nothing admitted → versioned timed wait (100 ms), which doubles as the poll for
-   time-based policies and cross-root policy state.
+   time-based policies and cross-root policy state. The whole scan-and-wait loop runs inside
+   **one** `ForkJoinPool.managedBlock` (`ThrottledExecutor.AdmissionWait`): a timed
+   `Condition.await` is not compensated by the JDK, so without it a pool full of nested
+   coordinators deadlocks. Pinned by `NestedBlockingTests`.
 
 `defaultPolicy(backend)` = the process-wide 85%-heap `GlobalMemoryBudgetPolicy` singleton
 AND `MaxConcurrencyPolicy(backend.defaultMaxConcurrency())` (cores for ForkJoin; 256 for
