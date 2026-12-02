@@ -139,11 +139,11 @@ public class ThrottledExecutor_API_Tests {
                                     @Override
                                     public Void get() {
 
-                                        String taskNameFromMADC = MDC.get("taskName");
+                                        String taskNameFromMDC = MDC.get("taskName");
 
                                         Map<String, String> ctxMapCopy = MDC.getCopyOfContextMap();
 
-                                        if ("ComputeTask_3333".equals(taskNameFromMADC)) {
+                                        if ("ComputeTask_3333".equals(taskNameFromMDC)) {
                                             throw new Error("boom!");
                                         }
                                         return null;
