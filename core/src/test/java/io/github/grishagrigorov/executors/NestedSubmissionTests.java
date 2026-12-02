@@ -41,12 +41,12 @@ class NestedSubmissionTests {
     /**
      * The backend for tests that need real concurrency among nested tasks.
      *
-     * <p>Not {@code FORK_JOIN}: its pool is sized from {@code availableProcessors()}, and the
-     * outer task parks its worker in {@code awaitStateChange} — a plain {@code Condition.await},
-     * not a {@code ManagedBlocker}, so no compensation thread is spawned. On a two-vCPU CI
-     * container that leaves one worker for the whole nested batch, and on one vCPU it leaves
-     * none, so a concurrency assertion either fails or hangs on the machine rather than on the
-     * code. Virtual threads have no such ceiling.</p>
+     * <p>Not {@code FORK_JOIN}: its pool is sized from {@code availableProcessors()}, so how
+     * many nested tasks overlap there depends on the machine. The outer task's admission wait
+     * is a managed block, so the pool does replace the parked worker (pinned on
+     * {@code FORK_JOIN} by {@code NestedBlockingTests}) — but a concurrency assertion should
+     * fail on the code, not on a two-vCPU CI container. Virtual threads have no such
+     * ceiling.</p>
      */
     private static ExecutorBackend concurrentBackend() {
         org.junit.jupiter.api.Assumptions.assumeTrue(

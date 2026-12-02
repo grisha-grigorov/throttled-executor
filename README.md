@@ -256,8 +256,10 @@ A task may create its own nested executor and wait on it.
 `CompletableFuture`'s own waiting routes through the ForkJoinPool's
 managed-blocking machinery internally, so the shared pool compensates for the
 blocked worker with a spare thread; on the virtual backend a parked waiter
-costs nothing. The classic every-worker-blocked ForkJoinPool deadlock cannot
-occur through this path.
+costs nothing. A nested `submitThrottled` that has to wait for admission is
+covered the same way: the executor declares that wait to the pool as one
+managed block, however long it lasts. The classic every-worker-blocked
+ForkJoinPool deadlock cannot occur through either path.
 
 ## Getting the library
 

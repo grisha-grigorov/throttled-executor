@@ -884,30 +884,124 @@ public class ThrottledExecutor extends AbstractExecutorService {
             ThrottleHarness.Ticket ticket, boolean reentrant, AtomicInteger ownInFlight,
             java.util.function.Supplier<String> abandoned) {
 
-        while (true) {
+        final long observedVersion = throttleHarness.stateVersion();
 
-            final long observedVersion = throttleHarness.stateVersion();
+        // The common case: admitted on the first scan, with nothing to wait for and so nothing
+        // to tell the pool about.
+        final ThrottledTask<V> immediately =
+                throttleHarness.admitFirst(candidates, policy, ticket, reentrant && ownInFlight.get() == 0);
 
-            final ThrottledTask<V> admitted =
-                    throttleHarness.admitFirst(candidates, policy, ticket, reentrant && ownInFlight.get() == 0);
+        if (immediately != null) {
+            ownInFlight.incrementAndGet();
+            return immediately;
+        }
 
-            if (admitted != null) {
-                ownInFlight.incrementAndGet();
-                return admitted;
+        final AdmissionWait<V> wait =
+                new AdmissionWait<>(candidates, policy, ticket, reentrant, ownInFlight, abandoned, observedVersion);
+
+        try {
+            /*
+             * ONE managed block around the whole wait, however many 100 ms polls it takes.
+             *
+             * The harness wait is a TIMED Condition.await, which parks with a bare parkNanos:
+             * unlike CompletableFuture.join() or the untimed await(), the JDK does not report it
+             * to the ForkJoinPool. A coordinator running inside a pool task therefore took a
+             * worker out of a core-sized pool without replacement, and a pool whose workers were
+             * all coordinators had nobody left to run the one task the throttle had admitted —
+             * whose completion was the only thing any of them was waiting for.
+             *
+             * Wrapping each poll instead would be correct too, but would have the pool
+             * compensate and un-compensate ten times a second for a wait it could have been told
+             * about once. Off a ForkJoinPool — a caller's own thread, a virtual thread —
+             * managedBlock simply runs block() in place.
+             */
+            java.util.concurrent.ForkJoinPool.managedBlock(wait);
+        } catch (RejectedExecutionException poolCannotCompensate) {
+            // The pool is at its thread limit and refused a replacement. Waiting uncompensated
+            // is what this code always used to do, and is better than failing the submission.
+            wait.block();
+        } catch (InterruptedException cannotHappen) {
+            // block() handles interruption itself and reports it as a null result; this is here
+            // for the signature. Treated the same way all the same.
+            Thread.currentThread().interrupt();
+            return null;
+        }
+
+        return wait.admitted;
+    }
+
+    /**
+     * A coordinator's wait for throttle admission, as something the ForkJoinPool can compensate
+     * for: {@link #block()} is the scan-and-wait loop, run to its end in one call.
+     *
+     * <p>Used by one thread, once. {@code isReleasable()} is only ever {@code true} after
+     * {@code block()} has returned — the first scan is done by the caller before this is
+     * built, precisely so that asking it would not run a second, uncounted scan.</p>
+     */
+    private final class AdmissionWait<V> implements java.util.concurrent.ForkJoinPool.ManagedBlocker {
+
+        private final java.util.Collection<ThrottledTask<V>> candidates;
+        private final AdmissionPolicy policy;
+        private final ThrottleHarness.Ticket ticket;
+        private final boolean reentrant;
+        private final AtomicInteger ownInFlight;
+        private final java.util.function.Supplier<String> abandoned;
+
+        /** The harness version seen before the most recent scan that admitted nothing. */
+        private long observedVersion;
+
+        /** The claimed task; {@code null} until admitted, and for good if interrupted. */
+        private ThrottledTask<V> admitted;
+
+        private boolean finished;
+
+        AdmissionWait(java.util.Collection<ThrottledTask<V>> candidates, AdmissionPolicy policy,
+                ThrottleHarness.Ticket ticket, boolean reentrant, AtomicInteger ownInFlight,
+                java.util.function.Supplier<String> abandoned, long observedVersion) {
+            this.candidates = candidates;
+            this.policy = policy;
+            this.ticket = ticket;
+            this.reentrant = reentrant;
+            this.ownInFlight = ownInFlight;
+            this.abandoned = abandoned;
+            this.observedVersion = observedVersion;
+        }
+
+        @Override
+        public boolean block() {
+
+            while (!finished) {
+
+                try {
+                    throttleHarness.awaitStateChange(observedVersion, THROTTLE_POLL_MILLIS, reentrant);
+                } catch (InterruptedException e) {
+                    /*
+                     * Restore the interrupt flag and EXIT. Looping again would make the next wait
+                     * throw immediately, spinning forever.
+                     */
+                    Thread.currentThread().interrupt();
+                    LOGGER.error("{} Interrupted while waiting for throttle admission; abandoning {}.",
+                            executorId, abandoned.get(), e);
+                    finished = true;
+                    break;
+                }
+
+                observedVersion = throttleHarness.stateVersion();
+
+                admitted = throttleHarness.admitFirst(candidates, policy, ticket, reentrant && ownInFlight.get() == 0);
+
+                if (admitted != null) {
+                    ownInFlight.incrementAndGet();
+                    finished = true;
+                }
             }
 
-            try {
-                throttleHarness.awaitStateChange(observedVersion, THROTTLE_POLL_MILLIS, reentrant);
-            } catch (InterruptedException e) {
-                /*
-                 * Restore the interrupt flag and EXIT. Looping again would make the next wait
-                 * throw immediately, spinning forever.
-                 */
-                Thread.currentThread().interrupt();
-                LOGGER.error("{} Interrupted while waiting for throttle admission; abandoning {}.",
-                        executorId, abandoned.get(), e);
-                return null;
-            }
+            return true;
+        }
+
+        @Override
+        public boolean isReleasable() {
+            return finished;
         }
     }
 
