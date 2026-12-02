@@ -769,6 +769,7 @@ public class ThrottledExecutor extends AbstractExecutorService {
          */
         final java.util.IdentityHashMap<ThrottledTask<V>, java.util.ArrayDeque<Integer>> positions =
                 new java.util.IdentityHashMap<>(sorted.size());
+
         for (int i = 0; i < sorted.size(); i++) {
             positions.computeIfAbsent(sorted.get(i), ignored -> new java.util.ArrayDeque<>()).add(i);
         }
